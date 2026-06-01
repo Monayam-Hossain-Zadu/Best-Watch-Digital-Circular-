@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Nested Circular Digital Clock</title>
+  <style>
+    * {margin:0; padding:0; box-sizing:border-box;}
+    body {
+      display:flex; justify-content:center; align-items:center;
+      height:100vh;
+      background:linear-gradient(-45deg,#c4d2ef,#dfe6f6);
+      font-family:"Roboto Mono",monospace;
+    }
+
+    .watch {
+      width:70vmin; height:70vmin;
+      border-radius:50%;
+      background:#dfe6f6;
+      box-shadow:-1vmin -1vmin 2vmin -0.5vmin #f9fbfd,
+                 1vmin 1vmin 2vmin #a9bee8;
+      position:relative;
+      display:flex; justify-content:center; align-items:center;
+    }
+
+    .ring {
+      position:absolute;
+      border-radius:50%;
+      display:flex; justify-content:center; align-items:center;
+      transition:transform 0.5s ease-in-out; /* used for the spin animation */
+    }
+
+    .number {
+      position:absolute;
+      display:flex; justify-content:center; align-items:center;
+      font-size:2.2vmin;
+      font-weight:bold;
+      color:#3e6ccb;
+      width:4vmin; height:4vmin;
+      border-radius:50%;
+      user-select:none;
+      transition:background 0.3s, box-shadow 0.3s;
+      text-shadow:
+        0 0.3vmin 0.5vmin rgba(0,0,0,0.2),
+        0 0 0.8vmin rgba(62,108,203,0.5);
+    }
+    .number.active {
+      background:#dfe6f6;
+      box-shadow:-0.4vmin -0.4vmin 0.8vmin #f9fbfd,
+                  0.4vmin 0.4vmin 0.8vmin #a9bee8;
+    }
+  </style>
+</head>
+<body>
+  <div class="watch">
+    <!-- Hours inner -->
+    <div class="ring" id="hoursTens"></div>
+    <div class="ring" id="hoursOnes"></div>
+    <!-- Minutes middle -->
+    <div class="ring" id="minutesTens"></div>
+    <div class="ring" id="minutesOnes"></div>
+    <!-- Seconds outer -->
+    <div class="ring" id="secondsTens"></div>
+    <div class="ring" id="secondsOnes"></div>
+  </div>
+
+  <script>
+    // Store ring metadata so we can rebuild digits at any time
+    const meta = {
+      hoursTens:   { max: 2, radius:  6 },
+      hoursOnes:   { max: 9, radius:  9 },
+      minutesTens: { max: 5, radius: 14 },
+      minutesOnes: { max: 9, radius: 17 },
+      secondsTens: { max: 5, radius: 22 },
+      secondsOnes: { max: 9, radius: 25 },
+    };
+
+    const rings = {};
+    for (const id in meta) {
+      rings[id] = document.getElementById(id);
+      const r = meta[id].radius;
+      rings[id].style.width  = r*2 + "vmin";
+      rings[id].style.height = r*2 + "vmin";
+      // Set up a transitionend handler once
+      rings[id].addEventListener("transitionend", (e) => {
+        if (e.propertyName !== "transform") return;
+        const target = rings[id].dataset.targetValue;
+        if (target == null) return;
+
+        // Commit the rotation: rebuild digits upright at their new positions
+        const v = parseInt(target, 10);
+        buildRing(id, v);
+
+        // Reset transform (so future spins start fresh)
+        rings[id].style.transition = "none";
+        rings[id].style.transform = "none";
+        // Force reflow to apply 'none' immediately
+        rings[id].offsetHeight; // eslint-disable-line no-unused-expressions
+        // Restore transition for next animation
+        rings[id].style.transition = "transform 0.5s ease-in-out";
+        // Clear the target flag
+        delete rings[id].dataset.targetValue;
+      });
+    }
+
+    // Build (append) the digits for a ring at a given "offset value"
+    // So that value 'v' appears where the ring just rotated to.
+    // Digits are always upright because we DON'T rotate the parent now.
+    function buildRing(id, v = 0) {
+      const ring = rings[id];
+      const { max, radius } = meta[id];
+      const total = max + 1;
+      const step = 360 / total;
+
+      ring.innerHTML = ""; // re-append digits (the key to keep them upright)
+
+      for (let i = 0; i <= max; i++) {
+        const num = document.createElement("div");
+        num.className = "number";
+        num.textContent = i;
+
+        // Offset the layout by current value v
+        // Also shift by -90° so index 'v' sits at the TOP (12 o'clock).
+        const angle = ((i - v) * step) - 90;
+        const rad = angle * Math.PI / 180;
+        const x = radius * Math.cos(rad);
+        const y = radius * Math.sin(rad);
+
+        num.style.transform = `translate(${x}vmin, ${y}vmin)`; // upright (no rotate)
+        if (i === v) num.classList.add("active");
+        ring.appendChild(num);
+      }
+    }
+
+    // Initialize all rings at zero
+    for (const id in meta) buildRing(id, 0);
+
+    function updateClock() {
+      const now = new Date();
+      const h = now.getHours();
+      const m = now.getMinutes();
+      const s = now.getSeconds();
+
+      const ht = Math.floor(h / 10);
+      const ho = h % 10;
+      const mt = Math.floor(m / 10);
+      const mo = m % 10;
+      const st = Math.floor(s / 10);
+      const so = s % 10;
+
+      // Animate rings to their absolute target angles, then re-append digits upright
+      spinTo("hoursTens",   ht, 3);
+      spinTo("hoursOnes",   ho, 10);
+      spinTo("minutesTens", mt, 6);
+      spinTo("minutesOnes", mo, 10);
+      spinTo("secondsTens", st, 6);
+      spinTo("secondsOnes", so, 10);
+    }
+
+    function spinTo(id, value, total) {
+      const ring = rings[id];
+      const step = 360 / total;
+      const targetRotation = -value * step; // absolute rotation
+      ring.dataset.targetValue = String(value); // used by transitionend to rebuild
+      ring.style.transform = `rotate(${targetRotation}deg)`;
+
+      // Update active highlight immediately on the currently built digits
+      // (will be rebuilt again on transitionend, so this is just for visual feedback)
+      [...ring.children].forEach((child, i) => {
+        child.classList.toggle("active", i === value);
+      });
+    }
+
+    // Start
+    updateClock();
+    setInterval(updateClock, 1000);
+  </script>
+</body>
+</html>
